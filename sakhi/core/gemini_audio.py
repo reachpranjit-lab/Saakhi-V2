@@ -35,6 +35,10 @@ class GeminiAudioSession:
         self._stack: AsyncExitStack | None = None
         self._recv_task: asyncio.Task | None = None
         self._running = False
+        # Single-flight reconnect — many parallel send_audio calls can fail at
+        # once when the socket dies; we only want one reconnect to actually run.
+        self._reconnect_lock = asyncio.Lock()
+        self._reconnecting = False
 
     @property
     def is_alive(self) -> bool:
@@ -137,13 +141,30 @@ class GeminiAudioSession:
         except Exception as exc:  # noqa: BLE001
             log.warning("Text send failed: {}", exc)
 
-    async def _reconnect(self) -> None:
-        """Close current session and open a new one with the next live key."""
-        await self.close()
-        try:
-            await self.connect()
-        except Exception as exc:  # noqa: BLE001
-            log.error("Gemini reconnect failed: {}", exc)
+    async def _reconnect(self, *, rotate: bool = False) -> None:
+        """
+        Close the current session and open a fresh one.
+
+        Single-flight: if another coroutine is already reconnecting, just wait
+        for it to finish so we don't open N parallel sockets when N audio sends
+        fail back-to-back.
+        """
+        if self._reconnecting:
+            # Wait for the in-flight reconnect to finish.
+            async with self._reconnect_lock:
+                return
+        async with self._reconnect_lock:
+            self._reconnecting = True
+            try:
+                await self.close()
+                if rotate:
+                    self.rotator.advance()
+                try:
+                    await self.connect()
+                except Exception as exc:  # noqa: BLE001
+                    log.error("Gemini reconnect failed: {}", exc)
+            finally:
+                self._reconnecting = False
 
     # ------------------------------------------------------------------
     async def _receive_loop(self) -> None:
@@ -154,10 +175,12 @@ class GeminiAudioSession:
         except asyncio.CancelledError:
             pass
         except Exception as exc:  # noqa: BLE001
-            # Server closed the socket (e.g. 1007 invalid frame). The session
-            # is now unusable — flag it so callers can stop pumping audio.
             log.error("Gemini receive loop error: {}", exc)
             self._running = False
+            # Try once to recover transparent socket drops (1011/1006 etc.)
+            # so the user doesn't have to restart the app for a network blip.
+            if _is_connection_drop(exc):
+                asyncio.create_task(self._reconnect(rotate=False))
         finally:
             log.debug("Gemini receive loop ended.")
 
@@ -202,6 +225,22 @@ class GeminiAudioSession:
 def _is_rate_limit(exc: Exception) -> bool:
     msg = str(exc).lower()
     return any(tok in msg for tok in ("429", "rate", "quota", "exhausted", "exceeded"))
+
+
+def _is_connection_drop(exc: Exception) -> bool:
+    """Server-side socket close that's NOT a quota issue (network blip / idle)."""
+    msg = str(exc).lower()
+    tokens = (
+        "1011",            # internal error / keepalive ping timeout
+        "1006",            # abnormal closure
+        "1001",            # going away
+        "keepalive",
+        "ping timeout",
+        "connection closed",
+        "connectionclosed",
+        "no close frame",
+    )
+    return any(tok in msg for tok in tokens)
 
 
 __all__ = ["GeminiAudioSession"]
