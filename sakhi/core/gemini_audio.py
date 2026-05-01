@@ -244,6 +244,18 @@ class GeminiAudioSession:
             except Exception as exc:  # noqa: BLE001
                 log.debug("Stack close warn: {}", exc)
             self._stack = None
+        # Explicitly close the underlying genai client so its async transport
+        # tasks don't leak as "Task was destroyed but it is pending".
+        if self._client is not None:
+            try:
+                aclose = getattr(self._client, "aclose", None)
+                if aclose is not None:
+                    res = aclose()
+                    if asyncio.iscoroutine(res):
+                        await res
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Client close warn: {}", exc)
+            self._client = None
         self._session = None
         log.info("Gemini live session closed.")
 
