@@ -67,7 +67,7 @@ class Settings:
         )
     )
     gemini_model: str = os.getenv(
-        "GEMINI_MODEL", "gemini-3.1-flash-live-preview"
+        "GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025"
     )
     gemini_fallback_model: str = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-1.5-flash")
     gemini_voice: str = os.getenv("GEMINI_VOICE", "Aoede")
