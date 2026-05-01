@@ -18,6 +18,7 @@ from config.settings import settings
 from core.gemini_audio import GeminiAudioSession
 from core.groq_client import GroqClient
 from core.ollama_client import OllamaClient
+from core.stt_fallback import STTFallback
 from core.wake_word import WakeWordListener
 from memory.diary import Diary
 from memory.diary_intelligence import DiaryIntelligence
@@ -55,6 +56,7 @@ class SakhiAgent:
         self.player = AudioPlayer()
         self.offline_tts = OfflineTTS()  # lazy-inits pyttsx3, used as fallback voice
         self.vad = VoiceActivityDetector()
+        self.stt = STTFallback(vad=self.vad)
 
         self._recorder: AudioRecorder | None = None
         self._gemini: GeminiAudioSession | None = None
@@ -154,23 +156,46 @@ class SakhiAgent:
 
     async def _pump_audio(self) -> None:
         assert self._recorder
+        gemini_was_alive = True
         while not self._stop_evt.is_set():
             try:
                 chunk = await asyncio.wait_for(self._recorder.queue.get(), timeout=0.5)
             except asyncio.TimeoutError:
                 continue
 
-            # If Gemini is dead, just drain mic frames — voice is offline,
-            # but the rest of the agent (typed input, heartbeat) keeps running.
-            if not (self._gemini and self._gemini.is_alive):
+            gemini_alive = bool(self._gemini and self._gemini.is_alive)
+
+            # Edge: Gemini just came back up — drop any partial STT buffer.
+            if gemini_alive and not gemini_was_alive:
+                self.stt.reset()
+            gemini_was_alive = gemini_alive
+
+            if gemini_alive:
+                # Barge-in: if user starts speaking while Sakhi is talking, cut her off.
+                if self.state == AgentState.SPEAKING and self.vad.is_speech(chunk):
+                    self.player.stop()
+                    self._set_state(AgentState.LISTENING)
+                await self._gemini.send_audio(chunk)
                 continue
 
-            # Barge-in: if user starts speaking while Sakhi is talking, cut her off.
-            if self.state == AgentState.SPEAKING and self.vad.is_speech(chunk):
-                self.player.stop()
-                self._set_state(AgentState.LISTENING)
+            # ---- STT FALLBACK PATH ----
+            # Skip mic frames while we are actively speaking through offline TTS,
+            # otherwise the speaker bleed gets transcribed and we loop on ourselves.
+            if self.state == AgentState.SPEAKING:
+                continue
 
-            await self._gemini.send_audio(chunk)
+            utterance = self.stt.feed(chunk)
+            if utterance:
+                self._set_state(AgentState.THINKING)
+                # Run blocking Google STT in an executor so the audio loop never stalls.
+                text = await asyncio.get_running_loop().run_in_executor(
+                    None, self.stt.transcribe, utterance
+                )
+                if text:
+                    log.info("[STT fallback] heard: {}", text)
+                    await self._on_text_input(text)
+                else:
+                    self._set_state(AgentState.LISTENING)
 
     async def _teardown(self) -> None:
         """Quiet shutdown — release mic, close Gemini, stop helper threads."""
@@ -254,7 +279,11 @@ class SakhiAgent:
 
         if reply:
             self._on_gemini_text(reply)
-            asyncio.get_running_loop().run_in_executor(
+            self._set_state(AgentState.SPEAKING)
+            # Block until the TTS finishes so we know when to flip the state
+            # back to LISTENING. Done in an executor so the audio loop stays
+            # responsive (it just skips mic frames while state==SPEAKING).
+            await asyncio.get_running_loop().run_in_executor(
                 None, self.offline_tts.say, reply
             )
             self._set_state(AgentState.LISTENING)

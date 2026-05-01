@@ -128,6 +128,10 @@ class Settings:
     chunk_size: int = _int("CHUNK_SIZE", 1024)
     vad_aggressiveness: int = _int("VAD_AGGRESSIVENESS", 2)
 
+    # --- stt fallback (used only when Gemini live audio is down) ---
+    # Hindi + English mix works well as "hi-IN"; pure English use "en-US".
+    stt_fallback_lang: str = os.getenv("STT_FALLBACK_LANG", "hi-IN")
+
     # --- gui ---
     orb_opacity: float = _float("ORB_OPACITY", 0.85)
     orb_always_on_top: bool = _bool("ORB_ALWAYS_ON_TOP", True)
