@@ -1,5 +1,5 @@
 """
-Gemini 2.0 Flash Audio bidirectional streaming — with multi-key rotation.
+Gemini gemini-2.5-flash-native-audio-preview-12-2025 Audio bidirectional streaming — with multi-key rotation.
 
 Wraps `google.genai`'s Live API. Audio goes in, audio comes out.
 Auto-rotates through up to 4 API keys when one hits the free-tier rate limit.
