@@ -39,6 +39,8 @@ class GeminiAudioSession:
         # once when the socket dies; we only want one reconnect to actually run.
         self._reconnect_lock = asyncio.Lock()
         self._reconnecting = False
+        self._reconnect_attempts = 0
+        self._max_reconnect_attempts = 3
 
     @property
     def is_alive(self) -> bool:
@@ -123,12 +125,23 @@ class GeminiAudioSession:
             # field was deprecated and now causes a 1007 close).
             await self._session.send_realtime_input(audio=blob)
         except Exception as exc:  # noqa: BLE001
+            # Mark the session dead IMMEDIATELY so the dozens of in-flight
+            # send_audio coroutines short-circuit at the early check above
+            # instead of spamming hundreds of identical warnings.
+            self._running = False
+
             if _is_rate_limit(exc):
-                log.warning("Gemini rate-limited mid-stream; rotating + reconnecting.")
+                log.warning("Gemini rate-limited mid-stream; rotating + reconnecting. ({})", exc)
                 self.rotator.mark_exhausted()
-                await self._reconnect()
+                asyncio.create_task(self._reconnect(rotate=True))
+            elif _is_connection_drop(exc):
+                # 1011 keepalive timeout, 1006 abnormal close, "no close frame", etc.
+                # Network blip / server hiccup — same key still valid.
+                log.warning("Gemini socket dropped ({}); reconnecting...", exc)
+                asyncio.create_task(self._reconnect(rotate=False))
             else:
-                log.warning("Audio send failed: {}", exc)
+                log.warning("Audio send failed ({}); reconnecting...", exc)
+                asyncio.create_task(self._reconnect(rotate=False))
 
     async def send_text(self, text: str) -> None:
         if not self._session:
@@ -147,20 +160,33 @@ class GeminiAudioSession:
 
         Single-flight: if another coroutine is already reconnecting, just wait
         for it to finish so we don't open N parallel sockets when N audio sends
-        fail back-to-back.
+        fail back-to-back. After too many rapid failures we give up and let
+        the STT fallback take over.
         """
         if self._reconnecting:
-            # Wait for the in-flight reconnect to finish.
             async with self._reconnect_lock:
                 return
         async with self._reconnect_lock:
             self._reconnecting = True
             try:
+                if self._reconnect_attempts >= self._max_reconnect_attempts:
+                    log.error(
+                        "Gemini reconnect gave up after {} attempts. "
+                        "Falling back to STT + Groq voice mode.",
+                        self._reconnect_attempts,
+                    )
+                    return
+
+                self._reconnect_attempts += 1
+                # Small back-off so we don't hammer the API on a flaky network.
+                await asyncio.sleep(min(2 ** self._reconnect_attempts, 8))
+
                 await self.close()
                 if rotate:
                     self.rotator.advance()
                 try:
                     await self.connect()
+                    self._reconnect_attempts = 0  # success — reset counter
                 except Exception as exc:  # noqa: BLE001
                     log.error("Gemini reconnect failed: {}", exc)
             finally:
