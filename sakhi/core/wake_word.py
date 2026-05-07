@@ -15,7 +15,7 @@ from utils.logger import log
 
 
 class WakeWordListener:
-    def __init__(self, on_wake: Callable[[], None]) -> None:
+    def __init__(self, on_wake: Callable[[str], None] | Callable[[], None]) -> None:
         self.on_wake = on_wake
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -61,7 +61,10 @@ class WakeWordListener:
                 text = self._recognizer.recognize_google(audio).lower().strip()
                 if settings.wake_word in text:
                     log.info("Wake word detected: '{}'", text)
-                    self.on_wake()
+                    try:
+                        self.on_wake(text)  # type: ignore[misc]
+                    except TypeError:
+                        self.on_wake()  # type: ignore[operator]
             except Exception:  # noqa: BLE001
                 # ambient silence / network blip — just keep listening
                 continue

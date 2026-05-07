@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import DateTime, String, Text, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
@@ -14,9 +15,15 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from config.settings import settings
 from utils.logger import log
 
+IST = ZoneInfo("Asia/Kolkata")
+
 
 class _Base(DeclarativeBase):
     pass
+
+
+def _now_ist() -> datetime:
+    return datetime.now(tz=IST)
 
 
 class Message(_Base):
@@ -26,7 +33,7 @@ class Message(_Base):
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
     mood: Mapped[str] = mapped_column(String(32), default="neutral")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now_ist)  # ✅ IST
 
 
 class ChatHistory:

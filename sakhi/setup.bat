@@ -34,7 +34,7 @@ if not exist .env (
     echo [*] Creating .env from template...
     copy .env.example .env >nul
     echo.
-    echo  !!  Open .env and fill your API keys before running run.bat
+    echo  [OK] .env created. run.bat will ask for your Gemini key if needed.
     echo.
 )
 

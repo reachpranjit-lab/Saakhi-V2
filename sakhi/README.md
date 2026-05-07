@@ -19,7 +19,7 @@ Sakhi is designed as a **companion** — she remembers your mood, notices when y
 
 | Category | Capability |
 |---|---|
-| **Brain** | Gemini 2.0 Flash Audio Preview (bidirectional audio, native interruption) with Ollama local fallback |
+| **Brain** | Gemini Live Audio (bidirectional audio, native interruption) |
 | **Voice** | Barge-in, VAD, wake word "Sakhi", low-latency streaming |
 | **Memory** | Mem0 (emotional facts) + SQLite (chat history) + ChromaDB (vector recall) |
 | **GUI** | PySide6 pulsing orb — frameless, transparent, always-on-top |
@@ -31,7 +31,7 @@ Sakhi is designed as a **companion** — she remembers your mood, notices when y
 ## Tech Stack
 
 - **Python 3.10+**
-- **Google Generative AI SDK** — `gemini-2.0-flash-exp-audio-preview-09-2024`
+- **Google GenAI SDK** — Gemini Live Audio
 - **Mem0 + SQLAlchemy + ChromaDB** — three-layer memory
 - **PySide6** — desktop GUI
 - **PyAudio + webrtcvad** — real-time audio pipeline
@@ -52,8 +52,7 @@ sakhi/
 │   └── persona.py          # Sakhi system prompt (Heart Edition)
 ├── core/
 │   ├── agent.py            # Orchestrator
-│   ├── gemini_audio.py     # Gemini 2.0 bidirectional audio
-│   ├── ollama_client.py    # Local LLM fallback
+│   ├── gemini_audio.py     # Gemini bidirectional audio
 │   └── wake_word.py        # "Sakhi" listener
 ├── memory/
 │   ├── mem0_manager.py
@@ -123,13 +122,30 @@ Fill these into the `.env` file (copy from `.env.example`).
 
 | Key | Where to get it | Required? |
 |---|---|---|
-| `GOOGLE_API_KEY` | https://aistudio.google.com/app/apikey | **Yes** — main brain |
+| `GEMINI_API_KEY` | https://aistudio.google.com/app/apikey | **Yes** — main brain |
 | `MEM0_API_KEY` | https://app.mem0.ai | Yes — long-term memory |
 | `OPENWEATHER_API_KEY` | https://openweathermap.org/api | Optional — weather proactivity |
 | `GOOGLE_SEARCH_API_KEY` + `SEARCH_ENGINE_ID` | https://programmablesearchengine.google.com | Optional — Google search tool |
 | `EMAIL_ADDRESS` + `EMAIL_PASSWORD` | Gmail *App Password* | Optional — email tool |
 | `TESSERACT_PATH` | Path to `tesseract.exe` on your system | Optional — screen OCR |
 | `USER_NAME` | What you'd like Sakhi to call you | Recommended |
+
+## Local Ollama Mode
+
+For an offline/free local setup on 8GB RAM, set `LLM_PROVIDER=ollama` in `.env`,
+install Ollama, then run:
+
+```bash
+ollama pull qwen2.5:3b
+```
+
+The recommended local roadmap is:
+- Brain: Qwen 2.5 3B for 8GB RAM, Qwen 2.5 7B for stronger systems
+- STT target: faster-whisper with `large-v3-turbo`
+- TTS target: Kokoro-82M
+
+Gemini Live remains the default publish flow. Ollama mode is the local fallback
+profile for users who want to run Sakhi without an internet LLM.
 
 ## Running
 
@@ -169,8 +185,7 @@ Sakhi's orb will appear in the top-right corner of your screen. Say **"Sakhi"** 
 ## Low-End System Tips
 
 - **Disable noise-cancel plugin** if CPU spikes above 90%.
-- Use a smaller Ollama model (`gemma:2b` or `phi3:mini`) for local fallback.
-- Gemini handles all heavy reasoning — local machine only streams audio.
+- Gemini handles the reasoning — local machine only streams audio and runs tools.
 - Screenshots are auto-resized before upload (see `tools/screen_vision.py`).
 
 ## Roadmap

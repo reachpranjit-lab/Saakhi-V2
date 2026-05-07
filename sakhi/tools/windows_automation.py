@@ -32,8 +32,17 @@ def press_hotkey(*keys: str) -> bool:
 
         kb = Controller()
         resolved: list[Any] = []
+        aliases = {"win": "cmd", "windows": "cmd", "return": "enter", "escape": "esc"}
         for k in keys:
-            resolved.append(getattr(Key, k, k))
+            name = aliases.get(str(k).lower(), str(k).lower())
+            resolved.append(getattr(Key, name, name))
+
+        if len(resolved) > 1 and len(set(map(str, resolved))) == 1:
+            for k in resolved:
+                kb.press(k)
+                kb.release(k)
+            return True
+
         for k in resolved:
             kb.press(k)
         for k in reversed(resolved):

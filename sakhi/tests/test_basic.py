@@ -17,7 +17,14 @@ def test_persona_formatting() -> None:
     prompt = build_system_prompt("Ravi")
     assert "Ravi" in prompt
     assert "Sakhi" in prompt
+    assert "Hitesh" in prompt
+    assert "creator" in prompt.lower()
+    assert "Teacher mode" in prompt
+    assert "learning progress" in prompt
     assert "tool" in prompt.lower()  # boundary statement present
+    assert "boss" in prompt
+    assert "MJ-inspired" in prompt
+    assert "Confirmation rule" in prompt
 
 
 def test_history_roundtrip(tmp_path) -> None:

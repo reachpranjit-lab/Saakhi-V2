@@ -14,9 +14,13 @@ from utils.logger import log
 def _configure_tesseract() -> None:
     if settings.tesseract_path:
         try:
+            from pathlib import Path
             import pytesseract  # type: ignore[import-not-found]
 
-            pytesseract.pytesseract.tesseract_cmd = settings.tesseract_path
+            path = Path(settings.tesseract_path.strip('"'))
+            if path.is_dir():
+                path = path / "tesseract.exe"
+            pytesseract.pytesseract.tesseract_cmd = str(path)
         except Exception as exc:  # noqa: BLE001
             log.warning("Tesseract path config failed: {}", exc)
 

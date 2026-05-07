@@ -1,20 +1,24 @@
 @echo off
 REM =====================================================
-REM   Sakhi — Launcher
+REM   Sakhi - One-click Launcher
 REM =====================================================
 
 if not exist .venv (
-    echo [X] Virtual environment missing. Run setup.bat first.
-    pause
-    exit /b 1
-)
-
-if not exist .env (
-    echo [X] .env file missing. Run setup.bat and fill your keys.
-    pause
-    exit /b 1
+    echo [*] First run detected. Starting setup...
+    call setup.bat
+    if errorlevel 1 (
+        pause
+        exit /b 1
+    )
 )
 
 call .venv\Scripts\activate.bat
+
+python scripts\ensure_env.py
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
+
 python main.py
 pause

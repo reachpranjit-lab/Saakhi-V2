@@ -1,7 +1,7 @@
 """
 Diary intelligence — turns raw conversation text into structured diary entries.
 
-Uses Gemini 1.5 Flash (text mode, cheap + fast) to extract:
+Uses  gemini-3.1-flash-tts-preview (text mode, cheap + fast) to extract:
   - mood
   - unresolved threads
   - key facts
@@ -64,21 +64,28 @@ class DiaryIntelligence:
     def __init__(self, diary: Diary) -> None:
         self.diary = diary
         self._client: Any = None
-        self._init_client()
+        self._init_attempted = False
 
-    def _init_client(self) -> None:
-        if not settings.google_api_key:
+    def _ensure_client(self) -> bool:
+        if self._client:
+            return True
+        if self._init_attempted:
+            return False
+        self._init_attempted = True
+        if not settings.gemini_api_key:
             log.info("Diary extractor disabled (no GEMINI_API_KEY).")
-            return
+            return False
         try:
-            import google.generativeai as genai  # type: ignore[import-not-found]
+            # UPDATED: Use the new unified SDK
+            from google import genai  # type: ignore[import-not-found]
 
-            genai.configure(api_key=settings.google_api_key)
-            self._client = genai.GenerativeModel(settings.gemini_fallback_model)
+            self._client = genai.Client(api_key=settings.gemini_api_key)
             log.info("Diary extractor ready ({}).", settings.gemini_fallback_model)
+            return True
         except Exception as exc:  # noqa: BLE001
             log.warning("Diary extractor init failed: {}", exc)
             self._client = None
+            return False
 
     # ------------------------------------------------------------------
     def process_user_turn(self, text: str) -> None:
@@ -93,7 +100,8 @@ class DiaryIntelligence:
         # 2. structured extraction via Gemini (best effort, swallow errors)
         parsed = self._extract(clean)
         if parsed:
-            self.diary.log_today(
+            Diary.log_today(
+                diary=self.diary,
                 mood=parsed.get("mood") or None,
                 unresolved=parsed.get("unresolved") or None,
                 key_facts=parsed.get("key_facts") or None,
@@ -124,17 +132,26 @@ class DiaryIntelligence:
         log.info("Auto-resolved diary thread: '{}'", target)
 
     def _extract(self, text: str) -> dict[str, Any] | None:
-        if not self._client:
+        if not self._ensure_client():
             return None
         try:
-            resp = self._client.generate_content(
-                _EXTRACTOR_PROMPT.format(text=text[:1500]),
-                generation_config={"response_mime_type": "application/json"},
+            # UPDATED: 'models.generate_content' with 'config' dict
+            resp = self._client.models.generate_content(
+                model=settings.gemini_fallback_model,
+                contents=_EXTRACTOR_PROMPT.format(text=text[:1500]),
+                config={"response_mime_type": "application/json"},
             )
+            
             raw = getattr(resp, "text", "") or ""
+            
+            # Handle potential empty/null response
+            if not raw:
+                return None
+
             data = json.loads(raw)
             if not isinstance(data, dict):
                 return None
+                
             return {
                 "mood": str(data.get("mood") or "").strip().lower() or None,
                 "unresolved": _as_str_list(data.get("unresolved")),

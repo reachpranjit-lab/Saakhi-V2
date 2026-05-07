@@ -4,7 +4,7 @@ STT fallback — bridge for when Gemini live audio is down.
 Listens passively to mic chunks already produced by `AudioRecorder`, detects
 end-of-utterance using the VAD, and transcribes the buffered PCM via
 `SpeechRecognition` (free Google web recognizer). Emits the recognised text
-back to the agent, which then routes it through Groq → offline TTS.
+back to the agent, which routes it to Gemini when the live session is available.
 
 No new mic is opened — we reuse the chunks already streaming through the
 PyAudio queue, so this is cheap and doesn't conflict with the wake-word
